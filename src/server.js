@@ -144,6 +144,64 @@ app.delete("/api/products/:id", async (req, res) => {
   }
 });
 
+// Parcelar o preço de um produto sem juros
+app.get("/api/products/:id/installments", async (req, res) => {
+  try {
+    const { id } = req.params;
+    const quantity = Number(req.query.quantity);
+
+    if (!Number.isInteger(quantity) || quantity < 1 || quantity > 12) {
+      return res.status(400).json({
+        message: "Informe uma quantidade de parcelas entre 1 e 12."
+      });
+    }
+
+    const result = await pool.query(
+      "SELECT id, name, price FROM products WHERE id = $1",
+      [id]
+    );
+
+    if (result.rowCount === 0) {
+      return res.status(404).json({
+        message: "Produto não encontrado."
+      });
+    }
+
+    const product = result.rows[0];
+
+    // Converte o valor para centavos e evita erros de casas decimais.
+    const totalInCents = Math.round(Number(product.price) * 100);
+    const installmentInCents = Math.floor(totalInCents / quantity);
+    const remainingCents = totalInCents % quantity;
+
+    const installments = Array.from({ length: quantity }, (_, index) => {
+      // Os centavos restantes vão para as últimas parcelas.
+      const valueInCents =
+        installmentInCents + (index >= quantity - remainingCents ? 1 : 0);
+
+      return {
+        number: index + 1,
+        value: (valueInCents / 100).toFixed(2)
+      };
+    });
+
+    res.json({
+      product: {
+        id: product.id,
+        name: product.name,
+        totalPrice: Number(product.price).toFixed(2)
+      },
+      quantity,
+      interest: "0%",
+      installments
+    });
+  } catch (error) {
+    res.status(500).json({
+      message: error.message
+    });
+  }
+});
+
 app.listen(PORT, () => {
   console.log(`API disponível em http://localhost:${PORT}`);
 });
